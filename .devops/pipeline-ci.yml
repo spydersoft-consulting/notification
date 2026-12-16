@@ -33,6 +33,8 @@ pr:
   branches:
     include:
       - main
+      - feature/*
+      - chore/*
 
 extends:
   template: pipelines/build-multi-container/v1.yml@templates
