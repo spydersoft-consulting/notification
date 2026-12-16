@@ -45,8 +45,7 @@ public sealed class NotificationRouter(
 
         var resolvedChannels = ResolveChannels(notification, prefs, typePref);
 
-        var pending = new List<(NotificationDeliveryEntity Delivery, Task<bool> Send)>();
-        var alreadySent = 0;
+        var pending = new List<(NotificationDeliveryEntity Delivery, Task<ChannelSendResult> Send)>();
 
         foreach (var channel in resolvedChannels)
         {
@@ -54,7 +53,6 @@ public sealed class NotificationRouter(
             if (delivery is { Status: DeliveryStatus.Sent })
             {
                 // Idempotent re-dispatch: already succeeded on this channel, don't resend.
-                alreadySent++;
                 continue;
             }
 
@@ -75,11 +73,13 @@ public sealed class NotificationRouter(
         var results = await Task.WhenAll(pending.Select(p => p.Send));
         for (var i = 0; i < pending.Count; i++)
         {
-            pending[i].Delivery.Status = results[i] ? DeliveryStatus.Sent : DeliveryStatus.Failed;
+            pending[i].Delivery.Status = results[i].Success ? DeliveryStatus.Sent : DeliveryStatus.Failed;
+            pending[i].Delivery.ExternalId = results[i].ExternalId;
+            pending[i].Delivery.Error = results[i].Error;
             pending[i].Delivery.AttemptedAt = DateTimeOffset.UtcNow;
         }
 
-        notification.Status = Array.TrueForAll(results, r => r)
+        notification.Status = Array.TrueForAll(results, r => r.Success)
             ? NotificationStatus.Dispatched
             : NotificationStatus.PartiallyFailed;
 
@@ -102,7 +102,7 @@ public sealed class NotificationRouter(
         return delivery;
     }
 
-    private async Task<bool> SendAsync(
+    private async Task<ChannelSendResult> SendAsync(
         NotificationChannel channel,
         NotificationEntity notification,
         NotificationPreferenceEntity? prefs,
@@ -110,24 +110,25 @@ public sealed class NotificationRouter(
     {
         var push = new NotificationPushDto(notification.Id, notification.Source, notification.Type, notification.Subject, notification.Body, notification.Priority, notification.CreatedAt);
 
-        if (channel == NotificationChannel.InApp)
-        {
-            return await hubPushClient.PushAsync(notification.UserId, push, cancellationToken);
-        }
-
-        var destination = channel == NotificationChannel.Email ? prefs?.Email : prefs?.PhoneNumber;
-        if (destination is null || !_senders.TryGetValue(channel, out var sender))
-        {
-            return false;
-        }
-
         try
         {
-            return (await sender.SendAsync(push, destination, cancellationToken)).Success;
+            if (channel == NotificationChannel.InApp)
+            {
+                var pushed = await hubPushClient.PushAsync(notification.UserId, push, cancellationToken);
+                return new ChannelSendResult(pushed, null, pushed ? null : "Push failed");
+            }
+
+            var destination = channel == NotificationChannel.Email ? prefs?.Email : prefs?.PhoneNumber;
+            if (destination is null || !_senders.TryGetValue(channel, out var sender))
+            {
+                return new ChannelSendResult(false, null, "No destination or sender");
+            }
+
+            return await sender.SendAsync(push, destination, cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
-            return false;
+            return new ChannelSendResult(false, null, ex.Message);
         }
     }
 

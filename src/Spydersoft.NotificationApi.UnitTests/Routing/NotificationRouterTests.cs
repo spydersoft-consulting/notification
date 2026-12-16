@@ -179,6 +179,22 @@ public sealed class NotificationRouterTests
     }
 
     [Test]
+    public async Task DispatchAsync_PersistsExternalIdAndError()
+    {
+        using var db = CreateDb();
+        var notification = SeedNotification(db);
+        SeedPrefs(db, email: "a@b.com");
+        var email = Sender(NotificationChannel.Email);
+        email.SendAsync(Arg.Any<NotificationPushDto>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ChannelSendResult(true, "ext-1", null));
+
+        await CreateSut(db, email).DispatchAsync(notification.Id);
+
+        var delivery = (await Reload(db, notification)).Deliveries.Single(d => d.Channel == NotificationChannel.Email);
+        Assert.That(delivery.ExternalId, Is.EqualTo("ext-1"));
+    }
+
+    [Test]
     public async Task DispatchAsync_SenderThrows_TreatedAsFailed()
     {
         using var db = CreateDb();
