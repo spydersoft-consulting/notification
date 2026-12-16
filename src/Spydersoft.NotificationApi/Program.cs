@@ -61,7 +61,7 @@ builder.Services.AddSingleton<NotificationDispatchQueue>();
 builder.Services.AddHostedService<NotificationDispatcherService>();
 builder.Services.AddHostedService<DispatchReconciliationService>();
 builder.Services.AddScoped<INotificationRouter, NotificationRouter>();
-builder.Services.AddSmsChannel(builder.Configuration);
+builder.Services.AddSmsChannel(builder.Configuration, builder.Environment);
 
 builder.Services.AddControllers();
 builder.Services.AddNotificationOpenApi();

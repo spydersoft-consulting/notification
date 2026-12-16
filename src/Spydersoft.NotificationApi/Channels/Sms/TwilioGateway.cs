@@ -18,7 +18,8 @@ public sealed class TwilioGateway(IOptions<TwilioOptions> options) : ITwilioGate
                 to: new PhoneNumber(toPhoneNumber),
                 from: new PhoneNumber(_options.FromNumber),
                 body: body,
-                client: _client);
+                client: _client,
+                cancellationToken: cancellationToken);
 
             var failed = message.Status == MessageResource.StatusEnum.Failed
                 || message.Status == MessageResource.StatusEnum.Undelivered;
