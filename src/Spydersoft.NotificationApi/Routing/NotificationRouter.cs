@@ -83,7 +83,7 @@ public sealed class NotificationRouter(
             ? NotificationStatus.Dispatched
             : NotificationStatus.PartiallyFailed;
 
-        await db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(CancellationToken.None);
     }
 
     private NotificationDeliveryEntity AddDelivery(NotificationEntity notification, NotificationChannel channel, DeliveryStatus status)
@@ -135,8 +135,8 @@ public sealed class NotificationRouter(
     /// <summary>
     /// InApp is always attempted — it's free and the hub degrades to Skipped when the user has no
     /// active connection. Email needs the per-type toggle (default on) and an address. SMS is
-    /// per-type opt-in (default off), except High priority, which attempts SMS unless the user
-    /// set <c>SmsOptOut</c>. Channels without a registered sender are never resolved.
+    /// per-type opt-in (default off), except High priority, which attempts SMS by default. <c>SmsOptOut</c>
+    /// always suppresses SMS. Channels without a registered sender are never resolved.
     /// </summary>
     private HashSet<NotificationChannel> ResolveChannels(
         NotificationEntity notification,
@@ -151,9 +151,8 @@ public sealed class NotificationRouter(
             channels.Add(NotificationChannel.Email);
         }
 
-        var smsAllowed = notification.Priority == NotificationPriority.High
-            ? !(prefs?.SmsOptOut ?? false)
-            : typePref?.SmsEnabled ?? false;
+        var smsAllowed = !(prefs?.SmsOptOut ?? false)
+            && (notification.Priority == NotificationPriority.High || (typePref?.SmsEnabled ?? false));
         if (smsAllowed && !string.IsNullOrEmpty(prefs?.PhoneNumber) && _senders.ContainsKey(NotificationChannel.Sms))
         {
             channels.Add(NotificationChannel.Sms);
